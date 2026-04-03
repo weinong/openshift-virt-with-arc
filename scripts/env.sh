@@ -54,3 +54,27 @@ check_command() {
         return 1
     fi
 }
+
+# Validate a Red Hat pull secret file.
+# Usage: validate_pull_secret <file_path>
+# Returns 0 if valid, 1 if missing, 2 if invalid.
+validate_pull_secret() {
+    local file="$1"
+    if [[ ! -f "$file" ]]; then
+        return 1
+    fi
+    if ! command -v python3 &>/dev/null; then
+        log_warn "  python3 not found — cannot validate pull-secret content"
+        return 0  # can't validate, assume OK
+    fi
+    if python3 -c "
+import sys, json
+with open(sys.argv[1]) as f:
+    d = json.load(f)
+assert 'auths' in d
+" "$file" 2>/dev/null; then
+        return 0
+    else
+        return 2
+    fi
+}

@@ -122,6 +122,24 @@ else
     log_warn "    oc get ConsoleCLIDownload virtctl-clidownloads-kubevirt-hyperconverged -o jsonpath='{.spec.links}'"
 fi
 
+# -----------------------------------------------
+# 6. Check for pull-secret.txt
+# -----------------------------------------------
+log_info "Checking for Red Hat pull secret..."
+PULL_SECRET_FILE="${SCRIPT_DIR}/../pull-secret.txt"
+validate_pull_secret "$PULL_SECRET_FILE"
+rc=$?
+if [[ $rc -eq 0 && -f "$PULL_SECRET_FILE" ]]; then
+    log_ok "  pull-secret.txt: found and valid"
+elif [[ $rc -eq 2 ]]; then
+    log_warn "  pull-secret.txt: found but does not appear valid (expected JSON with 'auths' key)"
+    log_warn "  Re-download from: https://console.redhat.com/openshift/install/azure/aro-provisioned"
+else
+    log_warn "  pull-secret.txt: not found in repo root"
+    log_warn "  Required for Phase 1. Download from:"
+    log_warn "    https://console.redhat.com/openshift/install/azure/aro-provisioned"
+fi
+
 echo ""
 log_ok "============================================="
 log_ok " Prerequisites check complete!"

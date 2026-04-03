@@ -299,15 +299,24 @@ CREATE_CMD=(
     --assign-platform-workload-identity "$MI_DISK_CSI" "$MI_DISK_CSI"
 )
 
-# Add pull secret if available
-if [[ -f "${SCRIPT_DIR}/../pull-secret.txt" ]]; then
-    log_info "  Using pull secret from pull-secret.txt"
-    CREATE_CMD+=(--pull-secret "@${SCRIPT_DIR}/../pull-secret.txt")
-else
-    log_warn "  No pull-secret.txt found. Cluster will be created without a pull secret."
-    log_warn "  Some OperatorHub content may be unavailable."
-    log_warn "  Download from: https://console.redhat.com/openshift/install/azure/aro-provisioned"
+# Validate pull secret (required for OperatorHub / OpenShift Virtualization)
+PULL_SECRET_FILE="${SCRIPT_DIR}/../pull-secret.txt"
+validate_pull_secret "$PULL_SECRET_FILE"
+rc=$?
+if [[ $rc -eq 1 ]]; then
+    log_error "pull-secret.txt not found in repo root."
+    log_error "This is required for OpenShift Virtualization (OperatorHub access)."
+    log_error "Download from: https://console.redhat.com/openshift/install/azure/aro-provisioned"
+    exit 1
+elif [[ $rc -eq 2 ]]; then
+    log_error "pull-secret.txt does not appear to be a valid Red Hat pull secret."
+    log_error "Expected a JSON file containing an 'auths' key."
+    log_error "Re-download from: https://console.redhat.com/openshift/install/azure/aro-provisioned"
+    exit 1
 fi
+
+log_ok "  pull-secret.txt validated"
+CREATE_CMD+=(--pull-secret "@${PULL_SECRET_FILE}")
 
 "${CREATE_CMD[@]}"
 

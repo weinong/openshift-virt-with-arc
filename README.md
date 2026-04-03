@@ -32,8 +32,8 @@ End-to-end demo: run a RHEL 9 virtual machine on Azure Red Hat OpenShift (ARO) u
 | Azure CLI | 2.84.0+ | Managed-identity ARO requires this version. Run `az upgrade` to update. |
 | Azure subscription | — | With sufficient DSv5 quota (52+ vCPUs in target region) |
 | `oc` CLI | 4.18+ | [Download](https://mirror.openshift.com/pub/openshift-v4/clients/ocp/latest/) |
-| `virtctl` | — | Install via `oc krew install virt` after cluster is up |
-| Red Hat pull secret | — | [Download](https://console.redhat.com/openshift/install/azure/aro-provisioned) — place as `pull-secret.txt` in the repo root |
+| `virtctl` | — | [Download](https://github.com/kubevirt/kubevirt/releases/latest) or from cluster after OpenShift Virt is installed |
+| Red Hat pull secret | **Required** | [Download](https://console.redhat.com/openshift/install/azure/aro-provisioned) — save as `pull-secret.txt` in the repo root |
 | SSH key pair | — | `~/.ssh/id_rsa.pub` (script generates one if missing) |
 
 ### Resource Providers
@@ -55,7 +55,7 @@ The following Azure resource providers must be registered (script `00-prereqs.sh
 git clone <repo-url>
 cd openshift-virt-with-arc
 
-# 2. (Optional) Place your Red Hat pull secret
+# 2. Place your Red Hat pull secret (required)
 cp ~/Downloads/pull-secret.txt .
 
 # 3. Run each phase in order
@@ -79,6 +79,7 @@ Validates your environment before deploying anything:
 - Required resource providers registered
 - DSv5 vCPU quota in target region (need 52+ cores)
 - Optional: `oc` and `virtctl` CLI tools
+- Red Hat pull secret (`pull-secret.txt` in repo root — required for Phase 1+)
 
 ### Phase 1: ARO Infrastructure (`scripts/01-aro-infra.sh`)
 
@@ -177,7 +178,7 @@ export RESOURCEGROUP=my-custom-rg
 
 | Variable | Default | Description |
 |---|---|---|
-| `LOCATION` | `eastus` | Azure region |
+| `LOCATION` | `centralus` | Azure region |
 | `RESOURCEGROUP` | `aro-arc-demo-rg` | Resource group name |
 | `CLUSTER` | `aro-arc-demo` | ARO cluster name |
 | `WORKER_VM_SIZE` | `Standard_D8s_v5` | Worker node VM size (Dsv5/Dsv6, ≥8 cores) |
