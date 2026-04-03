@@ -66,8 +66,8 @@ cp ~/Downloads/pull-secret.txt .
 ./scripts/00-prereqs.sh       # Validate Azure prereqs
 ./scripts/01-aro-infra.sh     # Create ARO cluster (~35 min)
 ./scripts/02-openshift-virt.sh # Install OpenShift Virtualization (~10 min)
-./scripts/03-create-vm.sh     # Create RHEL 9 VM (~5 min)
-./scripts/04-arc-onboard.sh   # Onboard VM to Azure Arc (~5 min)
+./scripts/03-arc-sp.sh        # Create Arc onboarding service principal
+./scripts/04-create-vm.sh     # Create RHEL 9 VM (self-onboards to Arc via cloud-init ~5 min)
 ./scripts/05-verify.sh        # Verify Arc + managed identity
 ./scripts/06-cleanup.sh       # Tear down everything
 ```
@@ -113,32 +113,40 @@ Installs OpenShift Virtualization (KubeVirt) on the ARO cluster:
 5. Applies the HyperConverged CR (`manifests/hyperconverged.yaml`) to activate virtualization
 6. Verifies KubeVirt pods are running and the VirtualMachine CRD exists
 
-### Phase 3: Create VM (`scripts/03-create-vm.sh`)
+### Phase 3: Arc Service Principal (`scripts/03-arc-sp.sh`)
 
-Creates a RHEL 9 virtual machine running on the cluster:
+Creates (or reuses) a service principal for Azure Arc onboarding:
 
-1. Injects your SSH public key into the cloud-init Secret
-2. Applies the cloud-init Secret (`cloud-init/arc-agent-cloudinit-secret.yaml`)
-3. Applies the VirtualMachine manifest (`manifests/rhel9-vm.yaml`)
-4. Waits for the VM to reach `Running` status
+1. Creates a service principal with the `Azure Connected Machine Onboarding` role scoped to the resource group
+2. If the SP already exists, resets its credentials
+3. Saves the credentials (appId, password, tenant) to a temporary file (`/tmp/arc-sp-creds.json`) for use by Phase 4
+
+The SP credentials are consumed by `04-create-vm.sh`, which injects them into the cloud-init Secret so the VM can self-onboard to Arc on first boot.
+
+### Phase 4: Create VM (`scripts/04-create-vm.sh`)
+
+Creates a RHEL 9 virtual machine that automatically onboards to Azure Arc:
+
+1. Reads SP credentials from the file created by Phase 3
+2. Injects your SSH public key **and** SP credentials into the cloud-init Secret
+3. Applies the cloud-init Secret (`cloud-init/arc-agent-cloudinit-secret.yaml`)
+4. Applies the VirtualMachine manifest (`manifests/rhel9-vm.yaml`)
+5. Waits for the VM to reach `Running` status
+
+On first boot, cloud-init automatically:
+- Downloads and installs `azcmagent` via `curl`
+- Runs `azcmagent connect` with the injected SP credentials
+- Logs progress to `/var/log/arc-onboarding.log`
+
+No SSH-based onboarding step is needed — the VM self-onboards within ~2-3 minutes of starting.
 
 **VM spec:**
 - 2 vCPUs, 4 GiB RAM
 - Root disk: `registry.redhat.io/rhel9/rhel-guest-image:latest` (containerDisk)
 - Networking: masquerade (pod network)
-- Cloud-init: creates `azureuser` with sudo + SSH key
+- Cloud-init: creates `azureuser` with sudo + SSH key, installs Arc agent
 
-> **Note:** The RHEL containerDisk image has no yum/dnf repos configured, so packages cannot be installed via cloud-init. Required tools (`curl`, `jq`, `openssl`) are already present in the base image.
-
-### Phase 4: Arc Onboarding (`scripts/04-arc-onboard.sh`)
-
-Onboards the KubeVirt VM to Azure Arc:
-
-1. Creates (or reuses) a service principal with the `Azure Connected Machine Onboarding` role
-2. SSHs into the VM via `virtctl ssh`
-3. Downloads and installs the Azure Connected Machine agent (`azcmagent`)
-4. Runs `azcmagent connect` with the service principal credentials
-5. If automation fails, prints manual fallback commands
+> **Note:** The RHEL containerDisk image has no yum/dnf repos configured, so packages cannot be installed via cloud-init `packages` directive. Required tools (`curl`, `jq`, `openssl`) are already present in the base image. The Arc agent is installed via `curl` + `bash` in the `runcmd` section.
 
 After onboarding, the VM appears in the Azure portal as an Arc-connected server with a **system-assigned managed identity** automatically created by Arc.
 
@@ -166,12 +174,12 @@ The challenge-based auth flow:
 
 Tears down everything in reverse order with a confirmation prompt:
 
-1. Disconnect Arc agent from inside the VM (`azcmagent disconnect`)
-2. Delete Arc-connected server resource from Azure
-3. Delete Arc onboarding service principal
-4. Delete KubeVirt VM
-5. Delete ARO cluster (~15-20 min)
-6. Delete resource group (includes VNet, managed identities, etc.)
+1. Delete Arc-connected server resource from Azure
+2. Delete Arc onboarding service principal
+3. Delete KubeVirt VM
+4. Delete ARO cluster (~15-20 min)
+5. Delete resource group (includes VNet, managed identities, etc.)
+6. Remove local Arc SP credentials file
 
 ## Configuration
 
@@ -194,6 +202,7 @@ export RESOURCEGROUP=my-custom-rg
 | `VM_NAME` | `rhel9-arc-demo` | KubeVirt VM name |
 | `VM_NAMESPACE` | `default` | Kubernetes namespace for the VM |
 | `ARC_SP_NAME` | `arc-onboarding-sp` | Service principal for Arc onboarding |
+| `ARC_SP_CREDS_FILE` | `/tmp/arc-sp-creds.json` | Temp file for SP credentials (between phases 3-4) |
 
 ## File Structure
 
@@ -206,8 +215,8 @@ export RESOURCEGROUP=my-custom-rg
 │   ├── 00-prereqs.sh            # Azure prerequisites check
 │   ├── 01-aro-infra.sh          # ARO cluster provisioning
 │   ├── 02-openshift-virt.sh     # OpenShift Virtualization install
-│   ├── 03-create-vm.sh          # RHEL 9 VM creation
-│   ├── 04-arc-onboard.sh        # Azure Arc onboarding
+│   ├── 03-arc-sp.sh             # Arc service principal creation
+│   ├── 04-create-vm.sh          # RHEL 9 VM creation (with Arc self-onboarding)
 │   ├── 05-verify.sh             # Verification & managed identity demo
 │   └── 06-cleanup.sh            # Teardown
 ├── manifests/
@@ -223,7 +232,8 @@ export RESOURCEGROUP=my-custom-rg
 - **RHEL 9** as the guest OS — Fedora is not supported by the Arc agent. RHEL subscriptions are included free with OpenShift Virtualization on ARO.
 - **Managed-identity ARO** — uses user-assigned managed identities instead of a service principal for the cluster itself. Requires Azure CLI ≥ 2.84.0.
 - **containerDisk** for the VM root volume — simpler than DataVolume/PVC; suitable for demos. For production, use a DataVolume with a persistent PVC.
-- **Service principal for Arc onboarding** — required for automated `azcmagent connect`. The VM itself gets a system-assigned managed identity from Arc after onboarding.
+- **Service principal for Arc onboarding** — required for automated `azcmagent connect`. Created in Phase 3 and injected into cloud-init so the VM self-onboards on first boot. The VM itself gets a system-assigned managed identity from Arc after onboarding.
+- **Cloud-init-based Arc onboarding** — the VM installs and connects the Arc agent during first boot via cloud-init `runcmd`, eliminating the need for SSH-based onboarding. This is more production-friendly and scales to multiple VMs.
 - **Separate scripts per phase** — each script is independently runnable and idempotent where possible, making it easy to re-run individual phases during testing.
 
 ## Manual VM Access & Inspection
@@ -242,8 +252,9 @@ virtctl ssh azureuser@vmi/rhel9-arc-demo -n default \
 Cloud-init runs on first boot and handles user creation, SSH key injection, and the Arc agent installation. Check whether it completed successfully:
 
 ```bash
-sudo cat /var/log/cloud-init-output.log   # stdout/stderr from all cloud-init stages
-sudo cat /var/log/cloud-init.log          # detailed cloud-init processing log
+sudo cat /var/log/arc-onboarding.log         # Arc-specific onboarding log
+sudo cat /var/log/cloud-init-output.log      # stdout/stderr from all cloud-init stages
+sudo cat /var/log/cloud-init.log             # detailed cloud-init processing log
 ```
 
 ### Arc agent status and logs

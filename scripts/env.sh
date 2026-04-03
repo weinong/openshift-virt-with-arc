@@ -34,13 +34,14 @@ export MI_ARO_OP="aro-operator"
 # --- Azure Arc settings ---
 export ARC_RESOURCEGROUP="${ARC_RESOURCEGROUP:-${RESOURCEGROUP}}"
 export ARC_SP_NAME="${ARC_SP_NAME:-arc-onboarding-sp}"
+export ARC_SP_CREDS_FILE="${ARC_SP_CREDS_FILE:-/tmp/arc-sp-creds.json}"
 
 # --- KubeVirt VM settings ---
 export VM_NAME="${VM_NAME:-rhel9-arc-demo}"
 export VM_NAMESPACE="${VM_NAMESPACE:-default}"
 
 # --- Validate resource names (guard against injection via env overrides) ---
-for _var_name in CLUSTER RESOURCEGROUP VM_NAME VM_NAMESPACE ARC_SP_NAME; do
+for _var_name in CLUSTER RESOURCEGROUP VM_NAME VM_NAMESPACE ARC_SP_NAME ARC_RESOURCEGROUP; do
     _var_val="${!_var_name}"
     if [[ -n "$_var_val" && ! "$_var_val" =~ ^[a-zA-Z0-9._-]+$ ]]; then
         echo "[ERROR] Invalid characters in $_var_name='$_var_val'. Only [a-zA-Z0-9._-] allowed." >&2
