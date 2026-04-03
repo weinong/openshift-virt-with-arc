@@ -226,6 +226,77 @@ export RESOURCEGROUP=my-custom-rg
 - **Service principal for Arc onboarding** — required for automated `azcmagent connect`. The VM itself gets a system-assigned managed identity from Arc after onboarding.
 - **Separate scripts per phase** — each script is independently runnable and idempotent where possible, making it easy to re-run individual phases during testing.
 
+## Manual VM Access & Inspection
+
+After the demo is running, you can SSH into the VM and inspect logs manually.
+
+### SSH into the VM
+
+```bash
+virtctl ssh azureuser@vmi/rhel9-arc-demo -n default \
+    -t "-o StrictHostKeyChecking=no" -t "-o UserKnownHostsFile=/dev/null"
+```
+
+### Cloud-init logs
+
+Cloud-init runs on first boot and handles user creation, SSH key injection, and the Arc agent installation. Check whether it completed successfully:
+
+```bash
+sudo cat /var/log/cloud-init-output.log   # stdout/stderr from all cloud-init stages
+sudo cat /var/log/cloud-init.log          # detailed cloud-init processing log
+```
+
+### Arc agent status and logs
+
+```bash
+# Overall agent status (connection state, agent version, subscription, resource group)
+sudo azcmagent show
+
+# Arc agent services
+sudo systemctl status himdsd        # Hybrid Instance Metadata Service
+sudo systemctl status gcad          # Guest Configuration agent
+sudo systemctl list-units | grep -E 'himds|arcproxy|extd|gcad'
+
+# Service logs
+sudo journalctl -u himdsd --no-pager
+sudo journalctl -u gcad --no-pager
+```
+
+### VM status from the OpenShift side
+
+These commands run from your workstation (not inside the VM):
+
+```bash
+# VM and VMI status
+oc get vm rhel9-arc-demo -n default
+oc get vmi rhel9-arc-demo -n default
+
+# Detailed VM events (scheduling, image pull, boot issues)
+oc describe vmi rhel9-arc-demo -n default
+
+# Cluster events related to the VM
+oc get events -n default --sort-by='.lastTimestamp' | grep rhel9
+
+# Logs from the virt-launcher pod (KubeVirt hypervisor-level logs)
+LAUNCHER_POD=$(oc get pods -n default -l kubevirt.io/domain=rhel9-arc-demo -o name)
+oc logs "$LAUNCHER_POD" -n default
+```
+
+### Arc status from the Azure side
+
+```bash
+# Connection status, agent version, OS, detected hardware
+az connectedmachine show \
+    --resource-group aro-arc-demo-rg \
+    --name rhel9-arc-demo.local \
+    --query '{status:status, agent:agentVersion, os:osName, model:detectedProperties.model}'
+
+# Installed extensions
+az connectedmachine extension list \
+    --resource-group aro-arc-demo-rg \
+    --machine-name rhel9-arc-demo.local
+```
+
 ## Known Issues & Workarounds
 
 These were discovered during live testing and are already handled in the scripts:
