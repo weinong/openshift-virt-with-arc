@@ -5,7 +5,7 @@
 # =============================================================================
 
 # --- Azure / ARO settings ---
-export LOCATION="${LOCATION:-eastus}"
+export LOCATION="${LOCATION:-centralus}"
 export RESOURCEGROUP="${RESOURCEGROUP:-aro-arc-demo-rg}"
 export CLUSTER="${CLUSTER:-aro-arc-demo}"
 export VNET_NAME="${VNET_NAME:-aro-vnet}"
