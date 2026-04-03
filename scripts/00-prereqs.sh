@@ -89,7 +89,7 @@ AVAILABLE=$((LIMIT - CURRENT_USAGE))
 
 # Need: 3 master (8 cores each) = 24 + 3 workers (8 cores each) = 24 + 8 bootstrap = 56
 # After install bootstrap freed: steady state = 48, but peak = 56
-REQUIRED_CORES=52
+REQUIRED_CORES=56
 
 log_info "  DSv5 quota: $CURRENT_USAGE / $LIMIT used, $AVAILABLE available"
 if [[ "$AVAILABLE" -ge "$REQUIRED_CORES" ]]; then
