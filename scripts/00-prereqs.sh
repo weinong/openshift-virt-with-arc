@@ -22,7 +22,8 @@ echo "============================================="
 log_info "Checking Azure CLI version..."
 check_command az
 
-AZ_VERSION=$(az version --query '"cli"' -o tsv 2>/dev/null || echo "0.0.0")
+AZ_VERSION=$(az version --query '"azure-cli"' -o tsv 2>/dev/null || echo "0.0.0")
+AZ_VERSION="${AZ_VERSION:-0.0.0}"
 REQUIRED_VERSION="2.84.0"
 
 version_ge() {
@@ -115,7 +116,10 @@ if command -v virtctl &>/dev/null; then
     log_ok "  virtctl: found"
 else
     log_warn "  virtctl: not found - will be needed in Phase 3+"
-    log_warn "  Install via: oc krew install virt"
+    log_warn "  Download the appropriate binary from:"
+    log_warn "    https://github.com/kubevirt/kubevirt/releases/latest"
+    log_warn "  Or after OpenShift Virt is installed:"
+    log_warn "    oc get ConsoleCLIDownload virtctl-clidownloads-kubevirt-hyperconverged -o jsonpath='{.spec.links}'"
 fi
 
 echo ""
