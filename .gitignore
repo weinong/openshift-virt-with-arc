@@ -1,6 +1,6 @@
 # Credentials / secrets
-pull-secret.txt
-arc-sp-creds*.json
+.pull-secret.txt
+.arc-sp-creds*.json
 *.pem
 *.key
 .env

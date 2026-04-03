@@ -8,7 +8,7 @@
 #   2. Save credentials to a temporary file for use by 04-create-vm.sh
 #
 # The credentials file is written to $ARC_SP_CREDS_FILE (default:
-# /tmp/arc-sp-creds.json) and is consumed by 04-create-vm.sh, which injects
+# .arc-sp-creds.json in the repo root) and is consumed by 04-create-vm.sh, which injects
 # the values into the cloud-init Secret so the VM can self-onboard to Arc
 # on first boot.
 #

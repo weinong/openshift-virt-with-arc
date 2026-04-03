@@ -34,7 +34,10 @@ export MI_ARO_OP="aro-operator"
 # --- Azure Arc settings ---
 export ARC_RESOURCEGROUP="${ARC_RESOURCEGROUP:-${RESOURCEGROUP}}"
 export ARC_SP_NAME="${ARC_SP_NAME:-arc-onboarding-sp}"
-export ARC_SP_CREDS_FILE="${ARC_SP_CREDS_FILE:-/tmp/arc-sp-creds.json}"
+# Credentials file lives at the repo root (gitignored by .arc-sp-creds*.json)
+_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export ARC_SP_CREDS_FILE="${ARC_SP_CREDS_FILE:-${_REPO_ROOT}/.arc-sp-creds.json}"
+unset _REPO_ROOT
 
 # --- KubeVirt VM settings ---
 export VM_NAME="${VM_NAME:-rhel9-arc-demo}"

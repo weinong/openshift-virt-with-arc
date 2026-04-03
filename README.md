@@ -37,7 +37,7 @@ The Arc-connected server appears in the Azure portal with full visibility into t
 | Azure subscription | — | With sufficient DSv5 quota (56+ vCPUs in target region) |
 | `oc` CLI | 4.18+ | [Download](https://mirror.openshift.com/pub/openshift-v4/clients/ocp/latest/) |
 | `virtctl` | — | [Download](https://github.com/kubevirt/kubevirt/releases/latest) or from cluster after OpenShift Virt is installed |
-| Red Hat pull secret | **Required** | [Download](https://learn.microsoft.com/en-us/azure/openshift/create-cluster?pivots=aro-azure-cli#get-a-red-hat-pull-secret-optional) — save as `pull-secret.txt` in the repo root |
+| Red Hat pull secret | **Required** | [Download](https://learn.microsoft.com/en-us/azure/openshift/create-cluster?pivots=aro-azure-cli#get-a-red-hat-pull-secret-optional) — save as `.pull-secret.txt` in the repo root |
 | SSH key pair | — | `~/.ssh/id_rsa.pub` (script generates one if missing) |
 
 ### Resource Providers
@@ -60,7 +60,7 @@ git clone <repo-url>
 cd openshift-virt-with-arc
 
 # 2. Place your Red Hat pull secret (required)
-cp ~/Downloads/pull-secret.txt .
+cp ~/Downloads/pull-secret.txt .pull-secret.txt
 
 # 3. Run each phase in order
 ./scripts/00-prereqs.sh       # Validate Azure prereqs
@@ -83,7 +83,7 @@ Validates your environment before deploying anything:
 - Required resource providers registered
 - DSv5 vCPU quota in target region (need 56+ cores: 3 masters × 8 + 3 workers × 8 + 1 bootstrap × 8)
 - Optional: `oc` and `virtctl` CLI tools
-- Red Hat pull secret (`pull-secret.txt` in repo root — required for Phase 1+)
+- Red Hat pull secret (`.pull-secret.txt` in repo root — required for Phase 1+)
 
 ### Phase 1: ARO Infrastructure (`scripts/01-aro-infra.sh`)
 
@@ -119,7 +119,7 @@ Creates (or reuses) a service principal for Azure Arc onboarding:
 
 1. Creates a service principal with the `Azure Connected Machine Onboarding` role scoped to the resource group
 2. If the SP already exists, resets its credentials
-3. Saves the credentials (appId, password, tenant) to a temporary file (`/tmp/arc-sp-creds.json`) for use by Phase 4
+3. Saves the credentials (appId, password, tenant) to `.arc-sp-creds.json` in the repo root for use by Phase 4
 
 The SP credentials are consumed by `04-create-vm.sh`, which injects them into the cloud-init Secret so the VM can self-onboard to Arc on first boot.
 
@@ -202,14 +202,14 @@ export RESOURCEGROUP=my-custom-rg
 | `VM_NAME` | `rhel9-arc-demo` | KubeVirt VM name |
 | `VM_NAMESPACE` | `default` | Kubernetes namespace for the VM |
 | `ARC_SP_NAME` | `arc-onboarding-sp` | Service principal for Arc onboarding |
-| `ARC_SP_CREDS_FILE` | `/tmp/arc-sp-creds.json` | Temp file for SP credentials (between phases 3-4) |
+| `ARC_SP_CREDS_FILE` | `.arc-sp-creds.json` | SP credentials file in repo root (between phases 3-4) |
 
 ## File Structure
 
 ```
 .
 ├── README.md
-├── pull-secret.txt              # (you provide) Red Hat pull secret
+├── .pull-secret.txt             # (you provide) Red Hat pull secret
 ├── scripts/
 │   ├── env.sh                   # Shared environment variables & helpers
 │   ├── 00-prereqs.sh            # Azure prerequisites check
