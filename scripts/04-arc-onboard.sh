@@ -84,6 +84,9 @@ log_ok "VM is running."
 log_info "Installing Azure Connected Machine agent inside the VM..."
 log_info "  This uses virtctl ssh to execute commands inside the VM."
 
+# virtctl ssh options to skip host key checking
+VIRTCTL_SSH_OPTS=(-t "-o StrictHostKeyChecking=no" -t "-o UserKnownHostsFile=/dev/null")
+
 # Build the installation script to run inside the VM
 ARC_INSTALL_SCRIPT=$(cat <<REMOTE_SCRIPT
 #!/bin/bash
@@ -93,7 +96,7 @@ echo "=== Installing Azure Connected Machine agent ==="
 
 # Download and install the azcmagent
 echo "Downloading azcmagent installation script..."
-wget -q https://aka.ms/azcmagent -O /tmp/install_linux_azcmagent.sh
+curl -fsSL https://aka.ms/azcmagent -o /tmp/install_linux_azcmagent.sh
 chmod +x /tmp/install_linux_azcmagent.sh
 
 echo "Installing azcmagent..."
@@ -132,30 +135,27 @@ echo "$ARC_INSTALL_SCRIPT" > "$TEMP_SCRIPT"
 chmod +x "$TEMP_SCRIPT"
 
 log_info "Copying installation script to VM..."
-virtctl scp "$TEMP_SCRIPT" "azureuser@${VM_NAME}:/tmp/arc_install.sh" -n "$VM_NAMESPACE" --known-hosts="" 2>/dev/null || \
-    # Fallback: use oc exec on the virt-launcher pod
+virtctl scp "$TEMP_SCRIPT" "azureuser@vmi/${VM_NAME}:/tmp/arc_install.sh" -n "$VM_NAMESPACE" "${VIRTCTL_SSH_OPTS[@]}" 2>/dev/null || \
+    # Fallback: pipe script content via virtctl ssh
     {
-        log_warn "virtctl scp not available, using alternative method..."
-        VMI_POD=$(oc get vmi "$VM_NAME" -n "$VM_NAMESPACE" -o jsonpath='{.metadata.name}' 2>/dev/null)
-
-        # Write script content via virtctl console alternative
-        log_info "Using virtctl ssh with inline commands..."
-        virtctl ssh "azureuser@${VM_NAME}" -n "$VM_NAMESPACE" --known-hosts="" -c "cat > /tmp/arc_install.sh" < "$TEMP_SCRIPT" || true
+        log_warn "virtctl scp failed, using alternative method..."
+        log_info "Piping script via virtctl ssh..."
+        virtctl ssh "azureuser@vmi/${VM_NAME}" -n "$VM_NAMESPACE" "${VIRTCTL_SSH_OPTS[@]}" -c "cat > /tmp/arc_install.sh" < "$TEMP_SCRIPT" || true
     }
 
 log_info "Executing Arc agent installation inside the VM..."
 log_info "  (This may take a few minutes for download and connection...)"
-virtctl ssh "azureuser@${VM_NAME}" -n "$VM_NAMESPACE" --known-hosts="" -c "chmod +x /tmp/arc_install.sh && sudo /tmp/arc_install.sh" 2>&1 || {
+virtctl ssh "azureuser@vmi/${VM_NAME}" -n "$VM_NAMESPACE" "${VIRTCTL_SSH_OPTS[@]}" -c "chmod +x /tmp/arc_install.sh && sudo /tmp/arc_install.sh" 2>&1 || {
     log_warn "Direct virtctl ssh execution had issues."
     log_warn ""
     log_warn "=== MANUAL FALLBACK ==="
     log_warn "If the automated method failed, SSH into the VM manually:"
     log_warn ""
-    log_warn "  virtctl ssh azureuser@${VM_NAME} -n ${VM_NAMESPACE}"
+    log_warn "  virtctl ssh azureuser@vmi/${VM_NAME} -n ${VM_NAMESPACE}"
     log_warn ""
     log_warn "Then run these commands inside the VM:"
     log_warn ""
-    log_warn "  wget https://aka.ms/azcmagent -O /tmp/install_linux_azcmagent.sh"
+    log_warn "  curl -fsSL https://aka.ms/azcmagent -o /tmp/install_linux_azcmagent.sh"
     log_warn "  sudo bash /tmp/install_linux_azcmagent.sh"
     log_warn "  sudo azcmagent connect \\"
     log_warn "    --service-principal-id '${ARC_SP_APPID}' \\"

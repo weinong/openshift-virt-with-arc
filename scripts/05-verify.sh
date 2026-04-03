@@ -24,7 +24,7 @@ echo "============================================="
 # -----------------------------------------------
 log_info "Checking for Arc-connected server in Azure..."
 
-# The machine name in Arc might match the VM hostname set in cloud-init
+# The machine name in Arc matches the FQDN set by cloud-init
 ARC_MACHINE_NAME="${VM_NAME}"
 
 ARC_STATUS=$(az connectedmachine show \
@@ -36,8 +36,9 @@ if [[ "$ARC_STATUS" == "Connected" ]]; then
     log_ok "Arc server is connected!"
 else
     log_warn "Arc server status: $ARC_STATUS"
-    log_info "Trying alternative hostname (cloud-init sets 'rhel9-arc-demo')..."
-    ARC_MACHINE_NAME="rhel9-arc-demo"
+    # azcmagent uses the FQDN as the resource name, try that
+    log_info "Trying FQDN variant (cloud-init sets 'rhel9-arc-demo.local')..."
+    ARC_MACHINE_NAME="rhel9-arc-demo.local"
     ARC_STATUS=$(az connectedmachine show \
         --resource-group "$ARC_RESOURCEGROUP" \
         --name "$ARC_MACHINE_NAME" \
@@ -157,11 +158,14 @@ echo "=== Demo complete ==="
 REMOTE_SCRIPT
 )
 
-virtctl ssh "azureuser@${VM_NAME}" -n "$VM_NAMESPACE" --known-hosts="" -c "$TOKEN_DEMO_SCRIPT" 2>&1 || {
+# virtctl ssh options to skip host key checking
+VIRTCTL_SSH_OPTS=(-t "-o StrictHostKeyChecking=no" -t "-o UserKnownHostsFile=/dev/null")
+
+virtctl ssh "azureuser@vmi/${VM_NAME}" -n "$VM_NAMESPACE" "${VIRTCTL_SSH_OPTS[@]}" -c "$TOKEN_DEMO_SCRIPT" 2>&1 || {
     log_warn "Could not execute token demo automatically."
     log_warn ""
     log_warn "To run manually, SSH into the VM and execute:"
-    log_warn "  virtctl ssh azureuser@${VM_NAME} -n ${VM_NAMESPACE}"
+    log_warn "  virtctl ssh azureuser@vmi/${VM_NAME} -n ${VM_NAMESPACE}"
     log_warn ""
     log_warn "Then inside the VM:"
     log_warn "  curl -s -D - -H 'Metadata: true' 'http://127.0.0.1:40342/metadata/identity/oauth2/token?api-version=2019-11-01&resource=https://management.azure.com/'"
