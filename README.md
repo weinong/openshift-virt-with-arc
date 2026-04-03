@@ -25,6 +25,10 @@ End-to-end demo: run a RHEL 9 virtual machine on Azure Red Hat OpenShift (ARO) u
 
 **Flow:** ARO cluster → OpenShift Virtualization → RHEL 9 VM → Arc agent → Azure Arc-connected server → system-assigned managed identity → access Azure resources (Key Vault, Storage, etc.) without credentials.
 
+The Arc-connected server appears in the Azure portal with full visibility into the guest OS, agent version, and hardware (detected as "Red Hat / OpenShift Virtualization"):
+
+![Arc-connected server in Azure portal](images/arc-portal-overview.png)
+
 ## Prerequisites
 
 | Requirement | Minimum | Notes |
