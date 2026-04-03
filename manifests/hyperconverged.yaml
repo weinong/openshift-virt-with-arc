@@ -1,0 +1,12 @@
+# HyperConverged Custom Resource
+# This activates OpenShift Virtualization after the operator is installed.
+# Reference: https://docs.redhat.com/documentation/openshift_container_platform/4.18/html-single/virtualization/
+apiVersion: hco.kubevirt.io/v1beta1
+kind: HyperConverged
+metadata:
+  name: kubevirt-hyperconverged
+  namespace: openshift-cnv
+spec:
+  # Use default settings; customize as needed for production
+  infra: {}
+  workloads: {}

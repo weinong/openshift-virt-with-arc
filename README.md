@@ -1,0 +1,263 @@
+# OpenShift Virtualization + Azure Arc Connected Servers Demo
+
+End-to-end demo: run a RHEL 9 virtual machine on Azure Red Hat OpenShift (ARO) using OpenShift Virtualization (KubeVirt) and onboard it to Azure Arc, giving the VM a system-assigned managed identity for credential-free access to Azure resources.
+
+## Architecture
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│  Azure                                                         │
+│                                                                │
+│  ┌──────────────┐      ┌──────────────────────────────────┐   │
+│  │ Azure Arc    │      │ Azure Red Hat OpenShift (ARO)     │   │
+│  │ Resource     │◄─────│                                    │   │
+│  │ Provider     │ azcmagent  ┌─────────────────────────┐   │   │
+│  │              │      │     │  OpenShift Virtualization │   │   │
+│  │  ┌────────┐  │      │     │  (KubeVirt)              │   │   │
+│  │  │Managed │  │      │     │   ┌─────────────────┐    │   │   │
+│  │  │Identity│  │      │     │   │  RHEL 9 VM      │    │   │   │
+│  │  └────────┘  │      │     │   │  (Arc-enabled)  │────┼───┘   │
+│  └──────────────┘      │     │   └─────────────────┘    │       │
+│                        │     └─────────────────────────┘   │    │
+│                        └──────────────────────────────────┘    │
+└────────────────────────────────────────────────────────────────┘
+```
+
+**Flow:** ARO cluster → OpenShift Virtualization → RHEL 9 VM → Arc agent → Azure Arc-connected server → system-assigned managed identity → access Azure resources (Key Vault, Storage, etc.) without credentials.
+
+## Prerequisites
+
+| Requirement | Minimum | Notes |
+|---|---|---|
+| Azure CLI | 2.84.0+ | Managed-identity ARO requires this version. Run `az upgrade` to update. |
+| Azure subscription | — | With sufficient DSv5 quota (52+ vCPUs in target region) |
+| `oc` CLI | 4.18+ | [Download](https://mirror.openshift.com/pub/openshift-v4/clients/ocp/latest/) |
+| `virtctl` | — | Install via `oc krew install virt` after cluster is up |
+| Red Hat pull secret | — | [Download](https://console.redhat.com/openshift/install/azure/aro-provisioned) — place as `pull-secret.txt` in the repo root |
+| SSH key pair | — | `~/.ssh/id_rsa.pub` (script generates one if missing) |
+
+### Resource Providers
+
+The following Azure resource providers must be registered (script `00-prereqs.sh` handles this):
+
+- `Microsoft.RedHatOpenShift`
+- `Microsoft.Compute`
+- `Microsoft.Storage`
+- `Microsoft.Authorization`
+- `Microsoft.HybridCompute` (Azure Arc)
+- `Microsoft.GuestConfiguration` (Azure Arc)
+- `Microsoft.HybridConnectivity` (Azure Arc)
+
+## Quick Start
+
+```bash
+# 1. Clone and enter the repo
+git clone <repo-url>
+cd openshift-virt-with-arc
+
+# 2. (Optional) Place your Red Hat pull secret
+cp ~/Downloads/pull-secret.txt .
+
+# 3. Run each phase in order
+./scripts/00-prereqs.sh       # Validate Azure prereqs
+./scripts/01-aro-infra.sh     # Create ARO cluster (~35 min)
+./scripts/02-openshift-virt.sh # Install OpenShift Virtualization (~10 min)
+./scripts/03-create-vm.sh     # Create RHEL 9 VM (~5 min)
+./scripts/04-arc-onboard.sh   # Onboard VM to Azure Arc (~5 min)
+./scripts/05-verify.sh        # Verify Arc + managed identity
+./scripts/06-cleanup.sh       # Tear down everything
+```
+
+## Phase-by-Phase Walkthrough
+
+### Phase 0: Prerequisites (`scripts/00-prereqs.sh`)
+
+Validates your environment before deploying anything:
+
+- Azure CLI version ≥ 2.84.0 (required for `--enable-managed-identity`)
+- Active Azure login and subscription
+- Required resource providers registered
+- DSv5 vCPU quota in target region (need 52+ cores)
+- Optional: `oc` and `virtctl` CLI tools
+
+### Phase 1: ARO Infrastructure (`scripts/01-aro-infra.sh`)
+
+Creates the full ARO cluster with managed identity support:
+
+1. **Resource group** in the target region
+2. **Virtual network** with /22 CIDR, split into master (/23) and worker (/23) subnets
+3. **9 user-assigned managed identities** required by managed-identity ARO:
+   - `aro-cluster` — cluster identity
+   - `cloud-controller-manager`, `ingress`, `machine-api` — assigned to subnets
+   - `disk-csi-driver` — disk operations
+   - `cloud-network-config`, `file-csi-driver`, `image-registry` — assigned to VNet
+   - `aro-operator` — ARO operator, assigned to subnets
+4. **Role assignments** — each identity gets specific built-in roles on the VNet/subnets, plus the ARO RP first-party service principal gets a role on the VNet
+5. **ARO cluster creation** with `--enable-managed-identity`, selecting the latest 4.18+ version (required for OpenShift Virtualization)
+
+Worker nodes use `Standard_D8s_v5` (8 cores, Dsv5 family) — the minimum supported for OpenShift Virtualization on ARO.
+
+### Phase 2: OpenShift Virtualization (`scripts/02-openshift-virt.sh`)
+
+Installs OpenShift Virtualization (KubeVirt) on the ARO cluster:
+
+1. Logs into the ARO cluster via `oc login`
+2. Verifies cluster version is 4.18+
+3. Applies the operator subscription (`manifests/openshift-virt-operator.yaml`) — installs the `kubevirt-hyperconverged` operator from `redhat-operators` catalog
+4. Waits for the ClusterServiceVersion to reach `Succeeded`
+5. Applies the HyperConverged CR (`manifests/hyperconverged.yaml`) to activate virtualization
+6. Verifies KubeVirt pods are running and the VirtualMachine CRD exists
+
+### Phase 3: Create VM (`scripts/03-create-vm.sh`)
+
+Creates a RHEL 9 virtual machine running on the cluster:
+
+1. Injects your SSH public key into the cloud-init Secret
+2. Applies the cloud-init Secret (`cloud-init/arc-agent-cloudinit-cm.yaml`)
+3. Applies the VirtualMachine manifest (`manifests/rhel9-vm.yaml`)
+4. Waits for the VM to reach `Running` status
+
+**VM spec:**
+- 2 vCPUs, 4 GiB RAM
+- Root disk: `registry.redhat.io/rhel9/rhel-guest-image:latest` (containerDisk)
+- Networking: masquerade (pod network)
+- Cloud-init: creates `azureuser` with sudo + SSH key
+
+### Phase 4: Arc Onboarding (`scripts/04-arc-onboard.sh`)
+
+Onboards the KubeVirt VM to Azure Arc:
+
+1. Creates (or reuses) a service principal with the `Azure Connected Machine Onboarding` role
+2. SSHs into the VM via `virtctl ssh`
+3. Downloads and installs the Azure Connected Machine agent (`azcmagent`)
+4. Runs `azcmagent connect` with the service principal credentials
+5. If automation fails, prints manual fallback commands
+
+After onboarding, the VM appears in the Azure portal as an Arc-connected server with a **system-assigned managed identity** automatically created by Arc.
+
+### Phase 5: Verify (`scripts/05-verify.sh`)
+
+Confirms everything works:
+
+1. Checks the Arc server status in Azure (`az connectedmachine show`)
+2. Displays server details — OS, agent version, location, tags
+3. Shows the managed identity principal ID and tenant ID
+4. Demonstrates token retrieval from **inside the VM** using the Arc IMDS endpoint:
+
+```
+http://127.0.0.1:40342/metadata/identity/oauth2/token
+  ?api-version=2019-11-01
+  &resource=https://management.azure.com/
+```
+
+The challenge-based auth flow:
+1. First request returns a `Www-Authenticate` header with a file path
+2. Read the challenge token from that file
+3. Second request with `Authorization: Basic <token>` returns an access token
+
+### Phase 6: Cleanup (`scripts/06-cleanup.sh`)
+
+Tears down everything in reverse order with a confirmation prompt:
+
+1. Arc-connected server resource
+2. Arc onboarding service principal
+3. ARO cluster (~15-20 min)
+4. Resource group (includes VNet, managed identities, etc.)
+
+## Configuration
+
+All settings are in `scripts/env.sh`. Override any value via environment variables:
+
+```bash
+# Example: use a different region and resource group
+export LOCATION=westus2
+export RESOURCEGROUP=my-custom-rg
+./scripts/01-aro-infra.sh
+```
+
+| Variable | Default | Description |
+|---|---|---|
+| `LOCATION` | `eastus` | Azure region |
+| `RESOURCEGROUP` | `aro-arc-demo-rg` | Resource group name |
+| `CLUSTER` | `aro-arc-demo` | ARO cluster name |
+| `WORKER_VM_SIZE` | `Standard_D8s_v5` | Worker node VM size (Dsv5/Dsv6, ≥8 cores) |
+| `WORKER_COUNT` | `3` | Number of worker nodes |
+| `VM_NAME` | `rhel9-arc-demo` | KubeVirt VM name |
+| `VM_NAMESPACE` | `default` | Kubernetes namespace for the VM |
+| `ARC_SP_NAME` | `arc-onboarding-sp` | Service principal for Arc onboarding |
+
+## File Structure
+
+```
+.
+├── README.md
+├── pull-secret.txt              # (you provide) Red Hat pull secret
+├── scripts/
+│   ├── env.sh                   # Shared environment variables & helpers
+│   ├── 00-prereqs.sh            # Azure prerequisites check
+│   ├── 01-aro-infra.sh          # ARO cluster provisioning
+│   ├── 02-openshift-virt.sh     # OpenShift Virtualization install
+│   ├── 03-create-vm.sh          # RHEL 9 VM creation
+│   ├── 04-arc-onboard.sh        # Azure Arc onboarding
+│   ├── 05-verify.sh             # Verification & managed identity demo
+│   └── 06-cleanup.sh            # Teardown
+├── manifests/
+│   ├── openshift-virt-operator.yaml   # OCP Virt operator subscription
+│   ├── hyperconverged.yaml            # HyperConverged CR
+│   └── rhel9-vm.yaml                  # RHEL 9 VM manifest
+└── cloud-init/
+    └── arc-agent-cloudinit-secret.yaml    # Cloud-init Secret for the VM
+```
+
+## Key Design Decisions
+
+- **RHEL 9** as the guest OS — Fedora is not supported by the Arc agent. RHEL subscriptions are included free with OpenShift Virtualization on ARO.
+- **Managed-identity ARO** — uses user-assigned managed identities instead of a service principal for the cluster itself. Requires Azure CLI ≥ 2.84.0.
+- **containerDisk** for the VM root volume — simpler than DataVolume/PVC; suitable for demos. For production, use a DataVolume with a persistent PVC.
+- **Service principal for Arc onboarding** — required for automated `azcmagent connect`. The VM itself gets a system-assigned managed identity from Arc after onboarding.
+- **Separate scripts per phase** — each script is independently runnable and idempotent where possible, making it easy to re-run individual phases during testing.
+
+## Troubleshooting
+
+### Azure CLI version too old
+```
+az upgrade
+```
+Managed-identity ARO requires ≥ 2.84.0.
+
+### Insufficient DSv5 quota
+Request a quota increase: [Azure quota requests](https://learn.microsoft.com/azure/quotas/per-vm-quota-requests)
+
+### OpenShift Virtualization operator not installing
+Check the operator subscription and CSV:
+```bash
+oc get sub -n openshift-cnv
+oc get csv -n openshift-cnv
+oc describe csv -n openshift-cnv
+```
+Ensure you have a valid pull secret with access to `redhat-operators`.
+
+### VM stuck in scheduling
+```bash
+oc describe vm rhel9-arc-demo
+oc describe vmi rhel9-arc-demo
+oc get events --sort-by='.lastTimestamp'
+```
+Verify worker nodes have sufficient resources and the containerDisk image is accessible.
+
+### Arc agent connection fails
+From inside the VM:
+```bash
+sudo azcmagent show
+sudo systemctl status himdsd
+sudo journalctl -u himdsd -f
+```
+Ensure the VM has outbound internet access to Azure endpoints.
+
+## References
+
+- [Create an ARO cluster](https://learn.microsoft.com/azure/openshift/howto-create-openshift-cluster?pivots=aro-deploy-az-cli)
+- [OpenShift Virtualization on ARO](https://learn.microsoft.com/azure/openshift/howto-create-openshift-virtualization)
+- [Azure Arc-enabled servers](https://learn.microsoft.com/azure/azure-arc/servers/overview)
+- [Arc managed identity authentication](https://learn.microsoft.com/azure/azure-arc/servers/managed-identity-authentication)
+- [azcmagent connect reference](https://learn.microsoft.com/azure/azure-arc/servers/azcmagent-connect)

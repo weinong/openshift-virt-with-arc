@@ -1,0 +1,15 @@
+# Credentials / secrets
+pull-secret.txt
+*.pem
+*.key
+.env
+.env.*
+kubeconfig
+
+# Editor / OS
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

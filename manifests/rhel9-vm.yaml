@@ -1,0 +1,63 @@
+# RHEL 9 Virtual Machine for Azure Arc Demo
+#
+# This VM uses a RHEL 9 container disk image and cloud-init for initial setup.
+# The cloud-init configuration installs the Azure Connected Machine agent.
+#
+# Prerequisites:
+#   - OpenShift Virtualization operator installed and HyperConverged CR applied
+#   - SSH public key available at ~/.ssh/id_rsa.pub (or override in cloud-init)
+#
+# Note: The containerDisk source uses a RHEL 9 image from the Red Hat registry.
+# You need a valid pull secret for access to registry.redhat.io images.
+# Alternatively, you can use a DataVolume to import a RHEL 9 qcow2 image.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: rhel9-arc-demo
+  namespace: default
+  labels:
+    app: rhel9-arc-demo
+    demo: openshift-virt-arc
+spec:
+  running: true
+  template:
+    metadata:
+      labels:
+        app: rhel9-arc-demo
+        kubevirt.io/domain: rhel9-arc-demo
+    spec:
+      domain:
+        cpu:
+          cores: 2
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              masquerade: {}
+        memory:
+          guest: 4Gi
+        resources:
+          requests:
+            memory: 4Gi
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            # RHEL 9 container disk image from Red Hat registry
+            # Requires pull secret for registry.redhat.io
+            image: registry.redhat.io/rhel9/rhel-guest-image:latest
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            # Cloud-init user data is loaded from the Secret
+            # Apply the Secret before creating this VM:
+            #   oc apply -f ../cloud-init/arc-agent-cloudinit-secret.yaml
+            userDataSecretRef:
+              name: rhel9-arc-cloudinit

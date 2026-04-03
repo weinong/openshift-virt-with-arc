@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Shared environment variables for the OpenShift Virtualization + Azure Arc demo
+# Source this file from each script: source "$(dirname "$0")/env.sh"
+# =============================================================================
+
+# --- Azure / ARO settings ---
+export LOCATION="${LOCATION:-eastus}"
+export RESOURCEGROUP="${RESOURCEGROUP:-aro-arc-demo-rg}"
+export CLUSTER="${CLUSTER:-aro-arc-demo}"
+export VNET_NAME="${VNET_NAME:-aro-vnet}"
+export VNET_CIDR="${VNET_CIDR:-10.0.0.0/22}"
+export MASTER_SUBNET="${MASTER_SUBNET:-master}"
+export MASTER_SUBNET_CIDR="${MASTER_SUBNET_CIDR:-10.0.0.0/23}"
+export WORKER_SUBNET="${WORKER_SUBNET:-worker}"
+export WORKER_SUBNET_CIDR="${WORKER_SUBNET_CIDR:-10.0.2.0/23}"
+
+# Worker VM size: must be Dsv5 or Dsv6 with >= 8 cores for OpenShift Virtualization
+export WORKER_VM_SIZE="${WORKER_VM_SIZE:-Standard_D8s_v5}"
+export WORKER_COUNT="${WORKER_COUNT:-3}"
+export WORKER_DISK_SIZE_GB="${WORKER_DISK_SIZE_GB:-128}"
+
+# --- Managed Identity names (9 required for managed-identity ARO) ---
+export MI_CLUSTER="aro-cluster"
+export MI_CCM="cloud-controller-manager"
+export MI_INGRESS="ingress"
+export MI_MACHINE_API="machine-api"
+export MI_DISK_CSI="disk-csi-driver"
+export MI_CLOUD_NET="cloud-network-config"
+export MI_IMAGE_REG="image-registry"
+export MI_FILE_CSI="file-csi-driver"
+export MI_ARO_OP="aro-operator"
+
+# --- Azure Arc settings ---
+export ARC_RESOURCEGROUP="${ARC_RESOURCEGROUP:-${RESOURCEGROUP}}"
+export ARC_SP_NAME="${ARC_SP_NAME:-arc-onboarding-sp}"
+
+# --- KubeVirt VM settings ---
+export VM_NAME="${VM_NAME:-rhel9-arc-demo}"
+export VM_NAMESPACE="${VM_NAMESPACE:-default}"
+
+# --- Derived values (populated at runtime) ---
+export SUBSCRIPTION_ID="${SUBSCRIPTION_ID:-$(az account show --query id -o tsv 2>/dev/null)}"
+
+# --- Helper functions ---
+log_info()  { echo -e "\033[0;34m[INFO]\033[0m  $*"; }
+log_ok()    { echo -e "\033[0;32m[OK]\033[0m    $*"; }
+log_warn()  { echo -e "\033[0;33m[WARN]\033[0m  $*"; }
+log_error() { echo -e "\033[0;31m[ERROR]\033[0m $*"; }
+
+check_command() {
+    if ! command -v "$1" &>/dev/null; then
+        log_error "Required command '$1' not found. Please install it first."
+        return 1
+    fi
+}
