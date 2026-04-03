@@ -9,7 +9,8 @@
 #   4. Using the managed identity to access Azure resources
 #
 # Prerequisites:
-#   - VM onboarded to Azure Arc (04-arc-onboard.sh)
+#   - VM created with Arc self-onboarding (04-create-vm.sh)
+#   - Wait ~3 minutes after VM start for cloud-init to complete Arc onboarding
 # =============================================================================
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
