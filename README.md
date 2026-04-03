@@ -30,7 +30,7 @@ End-to-end demo: run a RHEL 9 virtual machine on Azure Red Hat OpenShift (ARO) u
 | Requirement | Minimum | Notes |
 |---|---|---|
 | Azure CLI | 2.84.0+ | Managed-identity ARO requires this version. Run `az upgrade` to update. |
-| Azure subscription | — | With sufficient DSv5 quota (52+ vCPUs in target region) |
+| Azure subscription | — | With sufficient DSv5 quota (56+ vCPUs in target region) |
 | `oc` CLI | 4.18+ | [Download](https://mirror.openshift.com/pub/openshift-v4/clients/ocp/latest/) |
 | `virtctl` | — | [Download](https://github.com/kubevirt/kubevirt/releases/latest) or from cluster after OpenShift Virt is installed |
 | Red Hat pull secret | **Required** | [Download](https://console.redhat.com/openshift/install/azure/aro-provisioned) — save as `pull-secret.txt` in the repo root |
@@ -77,7 +77,7 @@ Validates your environment before deploying anything:
 - Azure CLI version ≥ 2.84.0 (required for `--enable-managed-identity`)
 - Active Azure login and subscription
 - Required resource providers registered
-- DSv5 vCPU quota in target region (need 52+ cores)
+- DSv5 vCPU quota in target region (need 56+ cores: 3 masters × 8 + 3 workers × 8 + 1 bootstrap × 8)
 - Optional: `oc` and `virtctl` CLI tools
 - Red Hat pull secret (`pull-secret.txt` in repo root — required for Phase 1+)
 
@@ -114,7 +114,7 @@ Installs OpenShift Virtualization (KubeVirt) on the ARO cluster:
 Creates a RHEL 9 virtual machine running on the cluster:
 
 1. Injects your SSH public key into the cloud-init Secret
-2. Applies the cloud-init Secret (`cloud-init/arc-agent-cloudinit-cm.yaml`)
+2. Applies the cloud-init Secret (`cloud-init/arc-agent-cloudinit-secret.yaml`)
 3. Applies the VirtualMachine manifest (`manifests/rhel9-vm.yaml`)
 4. Waits for the VM to reach `Running` status
 
@@ -123,6 +123,8 @@ Creates a RHEL 9 virtual machine running on the cluster:
 - Root disk: `registry.redhat.io/rhel9/rhel-guest-image:latest` (containerDisk)
 - Networking: masquerade (pod network)
 - Cloud-init: creates `azureuser` with sudo + SSH key
+
+> **Note:** The RHEL containerDisk image has no yum/dnf repos configured, so packages cannot be installed via cloud-init. Required tools (`curl`, `jq`, `openssl`) are already present in the base image.
 
 ### Phase 4: Arc Onboarding (`scripts/04-arc-onboard.sh`)
 
@@ -160,10 +162,12 @@ The challenge-based auth flow:
 
 Tears down everything in reverse order with a confirmation prompt:
 
-1. Arc-connected server resource
-2. Arc onboarding service principal
-3. ARO cluster (~15-20 min)
-4. Resource group (includes VNet, managed identities, etc.)
+1. Disconnect Arc agent from inside the VM (`azcmagent disconnect`)
+2. Delete Arc-connected server resource from Azure
+3. Delete Arc onboarding service principal
+4. Delete KubeVirt VM
+5. Delete ARO cluster (~15-20 min)
+6. Delete resource group (includes VNet, managed identities, etc.)
 
 ## Configuration
 
@@ -218,6 +222,52 @@ export RESOURCEGROUP=my-custom-rg
 - **Service principal for Arc onboarding** — required for automated `azcmagent connect`. The VM itself gets a system-assigned managed identity from Arc after onboarding.
 - **Separate scripts per phase** — each script is independently runnable and idempotent where possible, making it easy to re-run individual phases during testing.
 
+## Known Issues & Workarounds
+
+These were discovered during live testing and are already handled in the scripts:
+
+### `virtctl ssh`/`scp` require `vmi/` prefix
+
+KubeVirt v1 API requires the `vmi/` prefix when addressing a virtual machine instance:
+
+```bash
+# Correct
+virtctl ssh azureuser@vmi/rhel9-arc-demo -n default
+virtctl scp file.sh azureuser@vmi/rhel9-arc-demo:/tmp/ -n default
+
+# Wrong (will fail)
+virtctl ssh azureuser@rhel9-arc-demo -n default
+```
+
+### `virtctl ssh` host key verification
+
+The `--known-hosts=""` flag does not work for skipping host key checks. Use SSH options instead:
+
+```bash
+virtctl ssh azureuser@vmi/rhel9-arc-demo -n default \
+    -t "-o StrictHostKeyChecking=no" -t "-o UserKnownHostsFile=/dev/null"
+```
+
+### `spec.running` is deprecated in KubeVirt v1
+
+Use `spec.runStrategy: Always` instead of `spec.running: true` in VirtualMachine manifests.
+
+### Cloud-init `userDataSecretRef` vs `secretRef`
+
+The correct field for referencing a cloud-init Secret is `cloudInitNoCloud.secretRef`, not `cloudInitNoCloud.userDataSecretRef`.
+
+### `wget` is not available in the RHEL containerDisk
+
+The `registry.redhat.io/rhel9/rhel-guest-image` containerDisk has no yum/dnf repos, so no packages can be installed via cloud-init. Use `curl` (which is pre-installed) instead of `wget`.
+
+### Arc agent uses FQDN as the resource name
+
+The Arc agent registers using the VM's FQDN (set by cloud-init), not the short hostname. If cloud-init sets `fqdn: rhel9-arc-demo.local`, the Arc resource name in Azure will be `rhel9-arc-demo.local`.
+
+### Arc IMDS endpoint uses `127.0.0.1`, not `localhost`
+
+The Arc agent's managed identity endpoint is at `http://127.0.0.1:40342/metadata/identity/oauth2/token`. Using `localhost` may not resolve correctly in all environments.
+
 ## Troubleshooting
 
 ### Azure CLI version too old
@@ -249,6 +299,10 @@ Verify worker nodes have sufficient resources and the containerDisk image is acc
 ### Arc agent connection fails
 From inside the VM:
 ```bash
+virtctl ssh azureuser@vmi/rhel9-arc-demo -n default \
+    -t "-o StrictHostKeyChecking=no" -t "-o UserKnownHostsFile=/dev/null"
+
+# Then inside the VM:
 sudo azcmagent show
 sudo systemctl status himdsd
 sudo journalctl -u himdsd -f
