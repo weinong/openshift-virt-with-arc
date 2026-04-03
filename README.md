@@ -37,7 +37,7 @@ The Arc-connected server appears in the Azure portal with full visibility into t
 | Azure subscription | — | With sufficient DSv5 quota (56+ vCPUs in target region) |
 | `oc` CLI | 4.18+ | [Download](https://mirror.openshift.com/pub/openshift-v4/clients/ocp/latest/) |
 | `virtctl` | — | [Download](https://github.com/kubevirt/kubevirt/releases/latest) or from cluster after OpenShift Virt is installed |
-| Red Hat pull secret | **Required** | [Download](https://console.redhat.com/openshift/install/azure/aro-provisioned) — save as `pull-secret.txt` in the repo root |
+| Red Hat pull secret | **Required** | [Download](https://learn.microsoft.com/en-us/azure/openshift/create-cluster?pivots=aro-azure-cli#get-a-red-hat-pull-secret-optional) — save as `pull-secret.txt` in the repo root |
 | SSH key pair | — | `~/.ssh/id_rsa.pub` (script generates one if missing) |
 
 ### Resource Providers
